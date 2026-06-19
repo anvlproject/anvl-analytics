@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ANVL Analytics</title>
+  <style>
+    :root {
+      --bg: #0F0F1A; --card: #18182A; --border: #2A2A3E;
+      --text: #E0E0F0; --muted: #888899; --accent: #F5A623;
+      --green: #4ade80; --red: #f87171; --blue: #60a5fa;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; min-height: 100vh; }
+
+    header { padding: 20px 32px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 16px; }
+    .logo { font-size: 18px; font-weight: 700; color: var(--accent); letter-spacing: 2px; }
+    .logo span { color: var(--muted); font-weight: 400; font-size: 14px; }
+
+    .main { max-width: 1100px; margin: 0 auto; padding: 32px 24px; }
+
+    /* Site selector */
+    .site-bar { display: flex; gap: 12px; align-items: center; margin-bottom: 32px; flex-wrap: wrap; }
+    select, input {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 8px 14px; border-radius: 6px; font-size: 14px; outline: none; min-width: 200px;
+    }
+    select:focus, input:focus { border-color: var(--accent); }
+    button {
+      background: var(--accent); color: #000; font-weight: 700; font-size: 13px;
+      padding: 8px 20px; border-radius: 6px; border: none; cursor: pointer; letter-spacing: 1px;
+    }
+    button:hover { opacity: .9; }
+
+    /* Stats grid */
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 32px; }
+    .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px 24px; }
+    .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 8px; }
+    .stat-value { font-size: 2rem; font-weight: 700; color: var(--text); }
+    .stat-value.accent { color: var(--accent); }
+    .stat-value.green  { color: var(--green); }
+
+    /* Chart */
+    .chart-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 24px; margin-bottom: 24px; }
+    .chart-title { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 20px; }
+    .chart-wrap { height: 160px; display: flex; align-items: flex-end; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+    .bar-group { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 28px; flex: 1; }
+    .bar { background: var(--accent); border-radius: 3px 3px 0 0; width: 100%; transition: height .3s; opacity: .85; }
+    .bar:hover { opacity: 1; }
+    .bar-label { font-size: 9px; color: var(--muted); transform: rotate(-40deg); white-space: nowrap; }
+
+    /* Tables */
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 640px) { .two-col { grid-template-columns: 1fr; } }
+    .table-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px 24px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 1px; padding-bottom: 10px; }
+    td { padding: 7px 0; border-top: 1px solid var(--border); color: var(--text); }
+    td:last-child { text-align: right; color: var(--accent); font-weight: 600; }
+    .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 24px 0; }
+    .loader { color: var(--muted); font-size: 13px; text-align: center; padding: 48px 0; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">ANVL <span>Analytics</span></div>
+</header>
+
+<div class="main">
+
+  <div class="site-bar">
+    <select id="site-select">
+      <option value="">Loading sites…</option>
+    </select>
+    <span style="color:var(--muted);font-size:13px;">or enter manually:</span>
+    <input id="site-input" type="text" placeholder="coin-slug">
+    <button onclick="loadSite()">Load</button>
+  </div>
+
+  <div id="content">
+    <div class="loader">Select a site to view analytics.</div>
+  </div>
+
+</div>
+
+<script>
+  var BASE = window.location.origin;
+
+  async function fetchJson(url) {
+    var r = await fetch(url);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }
+
+  async function loadSites() {
+    try {
+      var data = await fetchJson(BASE + "/api/sites");
+      var sel = document.getElementById("site-select");
+      if (!data.sites.length) {
+        sel.innerHTML = '<option value="">No sites tracked yet</option>';
+        return;
+      }
+      sel.innerHTML = '<option value="">Choose a site…</option>'
+        + data.sites.map(function (s) {
+          return '<option value="' + s.site_id + '">' + s.site_id + ' (' + s.total_events + ' events)</option>';
+        }).join("");
+      sel.onchange = function () { if (sel.value) loadStats(sel.value); };
+    } catch (e) {
+      document.getElementById("site-select").innerHTML = '<option>Error loading sites</option>';
+    }
+  }
+
+  function loadSite() {
+    var val = document.getElementById("site-input").value.trim()
+           || document.getElementById("site-select").value;
+    if (val) loadStats(val);
+  }
+
+  async function loadStats(siteId) {
+    var content = document.getElementById("content");
+    content.innerHTML = '<div class="loader">Loading…</div>';
+    try {
+      var d = await fetchJson(BASE + "/api/stats/" + encodeURIComponent(siteId));
+      renderDashboard(d);
+    } catch (e) {
+      content.innerHTML = '<div class="loader">Failed to load stats for "' + siteId + '".</div>';
+    }
+  }
+
+  function renderDashboard(d) {
+    var s = d.summary;
+
+    // ── daily chart ──────────────────────────────────────────────────────
+    var maxViews = Math.max.apply(null, d.daily.map(function (x) { return x.views; }).concat([1]));
+    var bars = d.daily.map(function (x) {
+      var h = Math.max(4, Math.round((x.views / maxViews) * 140));
+      var lbl = x.day.slice(5); // MM-DD
+      return '<div class="bar-group"><div class="bar" style="height:' + h + 'px;" title="' + x.day + ': ' + x.views + ' views"></div><div class="bar-label">' + lbl + '</div></div>';
+    }).join("") || '<div class="empty">No data yet</div>';
+
+    // ── referrers table ──────────────────────────────────────────────────
+    var refRows = d.referrers.length
+      ? d.referrers.map(function (r) {
+          var display = r.referrer ? r.referrer.replace(/^https?:\/\/(www\.)?/, "").slice(0, 40) : "Direct";
+          return '<tr><td>' + display + '</td><td>' + r.n + '</td></tr>';
+        }).join("")
+      : '<tr><td colspan="2" class="empty">No referrers yet</td></tr>';
+
+    // ── events table ─────────────────────────────────────────────────────
+    var evRows = d.eventBreakdown.length
+      ? d.eventBreakdown.map(function (e) {
+          return '<tr><td>' + e.event + '</td><td>' + e.n + '</td></tr>';
+        }).join("")
+      : '<tr><td colspan="2" class="empty">No events yet</td></tr>';
+
+    document.getElementById("content").innerHTML =
+      '<div class="stats-grid">'
+      + statCard("Pageviews",       s.totalPageviews,  "")
+      + statCard("Unique Sessions", s.uniqueSessions,  "accent")
+      + statCard("Buy Clicks",      s.buyClicks,       "green")
+      + statCard("Wallet Connects", s.walletConnects,  "")
+      + '</div>'
+
+      + '<div class="chart-card">'
+      + '<div class="chart-title">Daily Pageviews — Last 30 Days</div>'
+      + '<div class="chart-wrap">' + bars + '</div>'
+      + '</div>'
+
+      + '<div class="two-col">'
+      + '<div class="table-card"><div class="chart-title">Top Referrers</div>'
+      + '<table><thead><tr><th>Source</th><th>Visits</th></tr></thead><tbody>' + refRows + '</tbody></table></div>'
+
+      + '<div class="table-card"><div class="chart-title">Event Breakdown</div>'
+      + '<table><thead><tr><th>Event</th><th>Count</th></tr></thead><tbody>' + evRows + '</tbody></table></div>'
+      + '</div>';
+  }
+
+  function statCard(label, value, cls) {
+    return '<div class="stat-card"><div class="stat-label">' + label + '</div><div class="stat-value ' + cls + '">' + (value || 0).toLocaleString() + '</div></div>';
+  }
+
+  loadSites();
+</script>
+</body>
+</html>
